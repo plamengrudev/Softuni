@@ -96,6 +96,9 @@ class Report(models.Model):
     )
     reviewed_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    
+    def get_absolute_url(self):
+        return self.meme.get_absolute_url()
 
     class Meta:
         ordering = ["status", "-created_at"]

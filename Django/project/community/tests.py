@@ -5,8 +5,8 @@ from django.urls import reverse
 from catalog.models import Category
 from memes.models import Meme
 
-from .forms import CommentForm
-from .models import Comment
+from .forms import CommentForm, ReportForm
+from .models import Comment, Report
 
 User = get_user_model()
 
@@ -142,3 +142,107 @@ class CommentCrudTests(TestCase):
         self.assertTrue(
             Comment.objects.filter(pk=self.comment.pk).exists()
         )
+class ReportFormTests(TestCase):
+    def test_report_rejects_short_reason(self):
+        form = ReportForm(data={"reason": "Bad"})
+
+        self.assertFalse(form.is_valid())
+        self.assertFormError(
+            form,
+            "reason",
+            "Please provide at least 10 characters."
+        )
+
+
+class ReportCreationTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username="reported-meme-owner",
+            password="A-strong-password-2026"
+        )
+        self.reporter = User.objects.create_user(
+            username="meme-reporter",
+            password="A-strong-password-2026"
+        )
+        self.category = Category.objects.create(name="Reporting")
+        self.meme = Meme.objects.create(
+            title="Reported meme",
+            image="memes/reported.png",
+            category=self.category,
+            owner=self.owner
+        )
+        self.url = reverse(
+            "community:report-create",
+            kwargs={"meme_pk": self.meme.pk}
+        )
+
+    def test_anonymous_user_is_redirected_to_login(self):
+        response = self.client.get(self.url)
+
+        self.assertRedirects(
+            response,
+            f"{reverse('accounts:login')}?next={self.url}"
+        )
+
+    def test_member_can_report_meme(self):
+        self.client.force_login(self.reporter)
+
+        response = self.client.post(
+            self.url,
+            {"reason": "This meme contains inappropriate content."}
+        )
+
+        self.assertRedirects(response, self.meme.get_absolute_url())
+        self.assertTrue(
+            Report.objects.filter(
+                meme=self.meme,
+                reporter=self.reporter,
+                status=Report.Status.OPEN
+            ).exists()
+        )
+
+    def test_duplicate_report_is_rejected(self):
+        Report.objects.create(
+            meme=self.meme,
+            reporter=self.reporter,
+            reason="Initial valid report reason."
+        )
+        self.client.force_login(self.reporter)
+
+        response = self.client.post(
+            self.url,
+            {"reason": "This is a second report reason."}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            "You have already reported this meme."
+        )
+        self.assertEqual(
+            Report.objects.filter(
+                meme=self.meme,
+                reporter=self.reporter
+            ).count(),
+            1
+        )
+
+    def test_owner_identity_cannot_be_forged(self):
+        self.client.force_login(self.reporter)
+
+        self.client.post(
+            self.url,
+            {
+                "reason": "A valid report submitted by the member.",
+                "reporter": self.owner.pk,
+                "status": Report.Status.DISMISSED
+            }
+        )
+
+        report = Report.objects.get(
+            meme=self.meme,
+            reporter=self.reporter
+        )
+
+        self.assertEqual(report.reporter, self.reporter)
+        self.assertEqual(report.status, Report.Status.OPEN)

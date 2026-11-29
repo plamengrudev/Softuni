@@ -81,6 +81,20 @@
             </p>
         {% endif %}
 
+        {% if user.is_authenticated and user != meme.owner %}
+            <p>
+                <a href="{% url 'community:report-create' meme.pk %}">
+                    Report this meme
+                </a>
+            </p>
+        {% elif not user.is_authenticated %}
+            <p>
+                <a href="{% url 'accounts:login' %}?next={{ request.path }}">
+                    Sign in to report this meme
+                </a>
+            </p>
+        {% endif %}
+
         {% if user.is_authenticated %}
             {% if user == meme.owner or user.is_staff %}
                 <p>

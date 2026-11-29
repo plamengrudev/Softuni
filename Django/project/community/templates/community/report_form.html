@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}Report {{ meme.title }} | Meme Atlas{% endblock %}
+
+{% block content %}
+    <section>
+        <h1>Report meme</h1>
+
+        <p>
+            Submit a reason for moderators to review
+            <strong>{{ meme.title }}</strong>.
+        </p>
+
+        <form method="post" class="site-form">
+            {% csrf_token %}
+
+            {{ form.non_field_errors }}
+
+            {% for field in form %}
+                <div class="form-group">
+                    {{ field.label_tag }}
+                    {{ field }}
+                    {{ field.errors }}
+
+                    {% if field.help_text %}
+                        <small class="help-text">
+                            {{ field.help_text }}
+                        </small>
+                    {% endif %}
+                </div>
+            {% endfor %}
+
+            <button type="submit">Submit report</button>
+
+            <a href="{{ meme.get_absolute_url }}">
+                Cancel
+            </a>
+        </form>
+    </section>
+{% endblock %}

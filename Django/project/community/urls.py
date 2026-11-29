@@ -19,5 +19,10 @@ urlpatterns = [
         "comments/<int:pk>/delete/",
         views.CommentDeleteView.as_view(),
         name="comment-delete"
+    ),
+    path(
+        "memes/<int:meme_pk>/reports/create/",
+        views.ReportCreateView.as_view(),
+        name="report-create"
     )
 ]
