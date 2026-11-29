@@ -1,5 +1,6 @@
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
+from django.contrib.auth.models import Group
 
 from .models import User
 
@@ -56,6 +57,15 @@ class RegistrationForm(UserCreationForm):
                 "An account with this email already exists."
             )
         return email
+    
+    def save(self, commit=True):
+        user = super().save(commit=False)
+
+        if commit:
+            user.save()
+            user.groups.add(Group.objects.get(name="Member"))
+
+        return user
 
 
 class LoginForm(AuthenticationForm):

@@ -39,6 +39,20 @@ class OwnerRequiredMixin(UserPassesTestMixin):
                 or self.request.user.is_staff
             )
         )
+        
+class ModeratorRequiredMixin(UserPassesTestMixin):
+    permission_denied_message = (
+        "Moderator permission is required for this action."
+    )
+
+    def test_func(self):
+        return (
+            self.request.user.is_authenticated
+            and (
+                self.request.user.is_staff
+                or self.request.user.has_perm("community.change_report")
+            )
+        )
 
 
 class AuthenticatedCreateMixin(LoginRequiredMixin):

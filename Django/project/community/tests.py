@@ -5,6 +5,8 @@ from django.urls import reverse
 from catalog.models import Category
 from memes.models import Meme
 
+from django.contrib.auth.models import Group
+
 from .forms import CommentForm, ReportForm
 from .models import Comment, Report
 
@@ -246,3 +248,110 @@ class ReportCreationTests(TestCase):
 
         self.assertEqual(report.reporter, self.reporter)
         self.assertEqual(report.status, Report.Status.OPEN)
+        
+class ReportModerationTests(TestCase):
+    def setUp(self):
+        self.member = User.objects.create_user(
+            username="moderation-member",
+            password="A-strong-password-2026"
+        )
+        self.moderator = User.objects.create_user(
+            username="report-moderator",
+            password="A-strong-password-2026"
+        )
+        moderator_group = Group.objects.get(name="Moderator")
+        self.moderator.groups.add(moderator_group)
+
+        self.owner = User.objects.create_user(
+            username="moderated-meme-owner",
+            password="A-strong-password-2026"
+        )
+        self.category = Category.objects.create(name="Moderation")
+        self.meme = Meme.objects.create(
+            title="Meme awaiting review",
+            image="memes/moderation.png",
+            category=self.category,
+            owner=self.owner
+        )
+        self.report = Report.objects.create(
+            meme=self.meme,
+            reporter=self.member,
+            reason="This meme needs moderator review."
+        )
+
+    def test_anonymous_user_is_redirected_from_report_list(self):
+        response = self.client.get(
+            reverse("community:report-list")
+        )
+
+        self.assertRedirects(
+            response,
+            f"{reverse('accounts:login')}?next="
+            f"{reverse('community:report-list')}"
+        )
+
+    def test_member_cannot_open_report_list(self):
+        self.client.force_login(self.member)
+
+        response = self.client.get(
+            reverse("community:report-list")
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_moderator_can_open_report_list(self):
+        self.client.force_login(self.moderator)
+
+        response = self.client.get(
+            reverse("community:report-list")
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.report.reason)
+
+    def test_report_list_filters_by_status(self):
+        self.client.force_login(self.moderator)
+
+        response = self.client.get(
+            reverse("community:report-list"),
+            {"status": Report.Status.DISMISSED}
+        )
+
+        self.assertNotContains(response, self.report.reason)
+
+    def test_moderator_review_updates_report_metadata(self):
+        self.client.force_login(self.moderator)
+
+        response = self.client.post(
+            reverse(
+                "community:report-review",
+                kwargs={"pk": self.report.pk}
+            ),
+            {"status": Report.Status.REVIEWED}
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("community:report-list")
+        )
+
+        self.report.refresh_from_db()
+        self.assertEqual(self.report.status, Report.Status.REVIEWED)
+        self.assertEqual(self.report.reviewed_by, self.moderator)
+        self.assertIsNotNone(self.report.reviewed_at)
+
+    def test_member_cannot_review_report(self):
+        self.client.force_login(self.member)
+
+        response = self.client.post(
+            reverse(
+                "community:report-review",
+                kwargs={"pk": self.report.pk}
+            ),
+            {"status": Report.Status.DISMISSED}
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        self.report.refresh_from_db()
+        self.assertEqual(self.report.status, Report.Status.OPEN)

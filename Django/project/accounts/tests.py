@@ -51,6 +51,21 @@ class RegistrationTests(TestCase):
             "An account with this email already exists."
         )
 
+    def test_registration_assigns_member_group(self):
+        self.client.post(
+            reverse("accounts:register"),
+            {
+                "username": "group-member",
+                "email": "group-member@example.com",
+                "display_name": "Group Member",
+                "password1": "A-strong-password-2026",
+                "password2": "A-strong-password-2026"
+            }
+        )
+
+        user = User.objects.get(username="group-member")
+        self.assertTrue(user.groups.filter(name="Member").exists())
+
 
 class AuthenticationTests(TestCase):
     def setUp(self):

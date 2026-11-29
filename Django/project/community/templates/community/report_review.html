@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Review Report | Meme Atlas{% endblock %}
+
+{% block content %}
+    <section>
+        <h1>Review report</h1>
+
+        <p>
+            <strong>Meme:</strong>
+            <a href="{{ object.meme.get_absolute_url }}">
+                {{ object.meme.title }}
+            </a>
+        </p>
+
+        <p>
+            <strong>Reporter:</strong>
+            {{ object.reporter }}
+        </p>
+
+        <p>
+            <strong>Submitted:</strong>
+            {{ object.created_at|date:"M j, Y, P" }}
+        </p>
+
+        <blockquote>
+            {{ object.reason|linebreaksbr }}
+        </blockquote>
+
+        <form method="post" class="site-form">
+            {% csrf_token %}
+
+            {{ form.non_field_errors }}
+
+            <div class="form-group">
+                {{ form.status.label_tag }}
+                {{ form.status }}
+                {{ form.status.errors }}
+            </div>
+
+            <button type="submit">Save review</button>
+
+            <a href="{% url 'community:report-list' %}">
+                Back to reports
+            </a>
+        </form>
+    </section>
+{% endblock %}

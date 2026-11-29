@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+
+{% block title %}Moderation Reports | Meme Atlas{% endblock %}
+
+{% block content %}
+    <section>
+        <h1>Moderation reports</h1>
+
+        <nav aria-label="Filter reports" class="report-filters">
+            <a href="{% url 'community:report-list' %}">All</a>
+            <a href="?status=open">Open</a>
+            <a href="?status=reviewed">Reviewed</a>
+            <a href="?status=dismissed">Dismissed</a>
+        </nav>
+
+        {% if reports %}
+            <ul class="report-list">
+                {% for report in reports %}
+                    <li class="report-item">
+                        <h2>
+                            <a href="{% url 'community:report-review' report.pk %}">
+                                {{ report.meme.title }}
+                            </a>
+                        </h2>
+
+                        <p>
+                            Reported by {{ report.reporter }}
+                            on {{ report.created_at|date:"M j, Y, P" }}
+                        </p>
+
+                        <p>
+                            Status: <strong>{{ report.get_status_display }}</strong>
+                        </p>
+
+                        <p>{{ report.reason|truncatewords:30 }}</p>
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p>No reports match this filter.</p>
+        {% endif %}
+    </section>
+{% endblock %}

@@ -1,9 +1,12 @@
 from django.contrib.auth.mixins import LoginRequiredMixin
-from django.shortcuts import get_object_or_404
-from django.views.generic import CreateView, DeleteView, UpdateView
-from django.urls import reverse_lazy
+from django.contrib.messages.views import SuccessMessageMixin
 
-from memes.mixins import OwnerRequiredMixin
+from django.shortcuts import get_object_or_404
+from django.views.generic import CreateView, DeleteView, UpdateView, ListView
+from django.urls import reverse_lazy
+from django.utils import timezone
+
+from memes.mixins import OwnerRequiredMixin, ModeratorRequiredMixin
 from memes.models import Meme
 
 from .forms import CommentForm, ReportForm
@@ -84,4 +87,43 @@ class ReportCreateView(LoginRequiredMixin, CreateView):
 
         form.instance.meme = self.meme
         form.instance.reporter = self.request.user
+        return super().form_valid(form)
+    
+    
+class ReportListView(
+    ModeratorRequiredMixin,
+    ListView
+):
+    model = Report
+    template_name = "community/report_list.html"
+    context_object_name = "reports"
+
+    def get_queryset(self):
+        queryset = super().get_queryset().select_related(
+            "meme",
+            "reporter",
+            "reviewed_by"
+        )
+        status = self.request.GET.get("status")
+
+        if status in Report.Status.values:
+            queryset = queryset.filter(status=status)
+
+        return queryset
+
+
+class ReportReviewView(
+    ModeratorRequiredMixin,
+    SuccessMessageMixin,
+    UpdateView
+):
+    model = Report
+    fields = ["status"]
+    template_name = "community/report_review.html"
+    success_url = reverse_lazy("community:report-list")
+    success_message = "Report review was saved."
+
+    def form_valid(self, form):
+        form.instance.reviewed_by = self.request.user
+        form.instance.reviewed_at = timezone.now()
         return super().form_valid(form)

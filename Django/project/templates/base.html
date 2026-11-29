@@ -36,6 +36,11 @@
                         </form>
                     </div>
                 </details>
+                {% if perms.community.change_report %}
+                <a href="{% url 'community:report-list' %}">
+                    Moderation
+                </a>
+                {% endif %}
                 <a class="nav-cta" href="{% url 'meme-create' %}" title="Upload a meme">
                     Create a meme
                 </a>
@@ -82,6 +87,13 @@
         <p>
             <a href="{% url 'tag-list' %}">Tags</a>
         </p>
+        {% if perms.community.change_report %}
+        <p>
+            <a href="{% url 'community:report-list' %}">
+                Moderation
+            </a>
+        </p>
+        {% endif %}
         <p>
             <a href="{% url 'about' %}">About us</a>
         </p>
