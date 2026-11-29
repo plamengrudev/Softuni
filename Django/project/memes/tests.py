@@ -2,53 +2,97 @@ from django.test import TestCase
 from catalog.models import Category
 from django.contrib.auth import get_user_model
 
+from community.models import Vote
+
 from .models import Meme
 
 User = get_user_model()
 
 
 class MemeVotingTests(TestCase):
-	def setUp(self):
-		category = Category.objects.create(name="Voting test")
-		self.owner = User.objects.create_user(
-			username="voting-owner",
-			password="A-strong-password-2026"
-			)
-		self.meme = Meme.objects.create(
-			title="Voting test meme",
-			image="memes/voting-test.png",
-			category=category,
-			owner= self.owner
-   			)
-		
-		
+    def setUp(self):
+        self.category = Category.objects.create(name="Voting test")
+        self.owner = User.objects.create_user(
+            username="voting-owner",
+            password="A-strong-password-2026"
+        )
+        self.voter = User.objects.create_user(
+            username="voting-member",
+            password="A-strong-password-2026"
+        )
+        self.meme = Meme.objects.create(
+            title="Voting test meme",
+            image="memes/voting-test.png",
+            category=self.category,
+            owner=self.owner
+        )
 
-	def test_each_page_token_accepts_only_one_vote(self):
-		first_page = self.client.get(f"/memes/{self.meme.pk}/")
-		first_token = first_page.context["vote_token"]
+    def test_anonymous_vote_redirects_to_login(self):
+        response = self.client.post(
+            f"/memes/{self.meme.pk}/",
+            {"vote": "up"}
+        )
 
-		self.client.post(
-			f"/memes/{self.meme.pk}/",
-			{"vote": "up", "vote_token": first_token},
-		)
-		self.meme.refresh_from_db()
-		self.assertEqual(self.meme.rating, 1)
+        self.assertRedirects(
+            response,
+            f"/accounts/login/?next=/memes/{self.meme.pk}/"
+        )
+        self.assertFalse(
+            Vote.objects.filter(meme=self.meme).exists()
+        )
 
-		self.client.post(
-			f"/memes/{self.meme.pk}/",
-			{"vote": "down", "vote_token": first_token},
-		)
-		self.meme.refresh_from_db()
-		self.assertEqual(self.meme.rating, 1)
+    def test_member_can_upvote(self):
+        self.client.force_login(self.voter)
 
-		second_page = self.client.get(f"/memes/{self.meme.pk}/")
-		second_token = second_page.context["vote_token"]
-		self.client.post(
-			f"/memes/{self.meme.pk}/",
-			{"vote": "down", "vote_token": second_token},
-		)
-		self.meme.refresh_from_db()
-		self.assertEqual(self.meme.rating, 0)
+        self.client.post(
+            f"/memes/{self.meme.pk}/",
+            {"vote": "up"}
+        )
+
+        self.meme.refresh_from_db()
+        self.assertEqual(self.meme.rating, 1)
+        self.assertTrue(
+            Vote.objects.filter(
+                meme=self.meme,
+                voter=self.voter,
+                value=Vote.Value.UP
+            ).exists()
+        )
+
+    def test_changing_vote_updates_existing_vote(self):
+        self.client.force_login(self.voter)
+
+        self.client.post(
+            f"/memes/{self.meme.pk}/",
+            {"vote": "up"}
+        )
+        self.client.post(
+            f"/memes/{self.meme.pk}/",
+            {"vote": "down"}
+        )
+
+        self.meme.refresh_from_db()
+        self.assertEqual(self.meme.rating, -1)
+        self.assertEqual(
+            Vote.objects.filter(
+                meme=self.meme,
+                voter=self.voter
+            ).count(),
+            1
+        )
+
+    def test_invalid_vote_does_not_create_record(self):
+        self.client.force_login(self.voter)
+
+        response = self.client.post(
+            f"/memes/{self.meme.pk}/",
+            {"vote": "invalid"}
+        )
+
+        self.assertRedirects(response, self.meme.get_absolute_url())
+        self.assertFalse(
+            Vote.objects.filter(meme=self.meme).exists()
+        )
 
 class MemeSlideshowTests(TestCase):
     def setUp(self):

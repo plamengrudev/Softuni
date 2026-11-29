@@ -1,5 +1,4 @@
 from django.conf import settings
-from django.core.validators import MinValueValidator
 from django.db import models
 from django.urls import reverse
 
@@ -45,8 +44,7 @@ class Vote(models.Model):
         related_name="meme_votes"
     )
     value = models.SmallIntegerField(
-        choices=Value.choices,
-        validators=[MinValueValidator(-1)]
+        choices=Value.choices
     )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -56,6 +54,10 @@ class Vote(models.Model):
             models.UniqueConstraint(
                 fields=["meme", "voter"],
                 name="unique_meme_vote_per_user"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(value__in=(-1, 1)),
+                name="valid_vote_value"
             )
         ]
 

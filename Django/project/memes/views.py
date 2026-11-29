@@ -1,11 +1,14 @@
 import logging
-import secrets
 
 from django.contrib import messages
-from django.db.models import F
+from django.db import transaction
+
+from django.urls import reverse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+
+from community.models import Vote
 
 from .forms import MemeForm
 from .models import Meme
@@ -32,23 +35,43 @@ def meme_detail(request, pk):
 
     if request.method == "POST":
         vote = request.POST.get("vote")
-        vote_token = request.POST.get("vote_token")
-        used_tokens = request.session.get("meme_vote_tokens", [])
 
-        if vote in ("up", "down") and vote_token and vote_token not in used_tokens:
-            rating_change = 1 if vote == "up" else -1
-            Meme.objects.filter(pk=meme.pk).update(rating=F("rating") + rating_change)
-            request.session["meme_vote_tokens"] = (used_tokens + [vote_token])[-500:]
-        else:
-            messages.warning(request, "Your vote was not counted.")
+        if not request.user.is_authenticated:
+            return redirect(
+                f"{reverse('accounts:login')}?next={request.path}"
+            )
 
+        value = {
+            "up": Vote.Value.UP,
+            "down": Vote.Value.DOWN
+        }.get(vote)
+
+        if value is None:
+            messages.error(request, "Select a valid vote.")
+            return redirect("meme-detail", pk=meme.pk)
+
+        with transaction.atomic():
+            Vote.objects.update_or_create(
+                meme=meme,
+                voter=request.user,
+                defaults={"value": value}
+            )
+            meme.recalculate_rating()
+
+        messages.success(request, "Your vote was saved.")
         return redirect("meme-detail", pk=meme.pk)
 
-    vote_token = secrets.token_urlsafe(24)
+    if request.user.is_authenticated:
+        current_vote = Vote.objects.filter(
+            meme=meme,
+            voter=request.user
+        ).first()
+    else:
+        current_vote = None
 
     context = {
         "meme": meme,
-        "vote_token": vote_token
+        "current_vote": current_vote
     }
 
     return render(request, "memes/meme_detail.html", context)

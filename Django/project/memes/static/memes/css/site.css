@@ -559,6 +559,11 @@ form.site-search button {
     font-size: 1.35rem;
 }
 
+.meme-voting .vote-button.is-selected {
+    box-shadow: 0 0 0 4px var(--paper), 0 0 0 7px var(--ocean);
+    transform: translateY(-1px);
+}
+
 .meme-voting .vote-button--up {
     background: #397a4a;
 }

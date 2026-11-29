@@ -44,21 +44,43 @@
         <section class="meme-voting" aria-label="Meme rating">
             <form method="post" class="vote-form">
                 {% csrf_token %}
-                <input type="hidden" name="vote_token" value="{{ vote_token }}">
-                <button type="submit" name="vote" title="Vote this meme up" value="up" class="vote-button vote-button--up" aria-label="Thumbs up">
+                <button
+                    type="submit"
+                    name="vote"
+                    title="Vote this meme up"
+                    value="up"
+                    class="vote-button vote-button--up{% if current_vote and current_vote.value == 1 %} is-selected{% endif %}"
+                    aria-label="Thumbs up"
+                    aria-pressed="{% if current_vote and current_vote.value == 1 %}true{% else %}false{% endif %}"
+                >
                     👍
                 </button>
             </form>
             <p class="meme-rating" aria-live="polite">{{ meme.rating }}</p>
             <form method="post" class="vote-form">
                 {% csrf_token %}
-                <input type="hidden" name="vote_token" value="{{ vote_token }}">
-                <button type="submit" name="vote" title="Downvote this meme" value="down" class="vote-button vote-button--down" aria-label="Thumbs down">
+                <button
+                    type="submit"
+                    name="vote"
+                    title="Downvote this meme"
+                    value="down"
+                    class="vote-button vote-button--down{% if current_vote and current_vote.value == -1 %} is-selected{% endif %}"
+                    aria-label="Thumbs down"
+                    aria-pressed="{% if current_vote and current_vote.value == -1 %}true{% else %}false{% endif %}"
+                >
                     👎
                 </button>
             </form>
         </section>
-        
+
+        {% if not user.is_authenticated %}
+            <p>
+                <a href="{% url 'accounts:login' %}?next={{ request.path }}">
+                    Sign in to vote
+                </a>
+            </p>
+        {% endif %}
+
         {% if user.is_authenticated %}
             {% if user == meme.owner or user.is_staff %}
                 <p>

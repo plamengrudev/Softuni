@@ -1,5 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.db.models import Sum
+
 from django.urls import reverse
 from django.conf import settings
 
@@ -35,6 +37,8 @@ class Meme(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     rating = models.IntegerField(default=0)
     objects = MemeQuerySet.as_manager()
+    
+    
 
     class Meta:
         ordering = ["-created_at", "-pk"]
@@ -48,6 +52,14 @@ class Meme(models.Model):
         
     def get_absolute_url(self):
         return reverse("meme-detail", kwargs={"pk": self.pk})
+    
+    def recalculate_rating(self):
+        self.rating = (
+            self.votes.aggregate(total=Sum("value"))["total"] or 0
+        )
+
+        self.save(update_fields=["rating"])
+        return self.rating
 
     def __str__(self):
         return self.title
