@@ -4,14 +4,16 @@ from django.contrib import messages
 from django.db import transaction
 
 from django.urls import reverse
-from django.shortcuts import get_object_or_404, redirect, render
-from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.shortcuts import redirect
+from django.contrib.messages.views import SuccessMessageMixin
+from django.views.generic import CreateView, DeleteView, DetailView, UpdateView, ListView
 
 from community.models import Vote
+from django.urls import reverse_lazy
 
 from .forms import MemeForm
 from .models import Meme
+from .mixins import AuthenticatedCreateMixin, OwnerRequiredMixin
 
 logger = logging.getLogger(__name__)
 
@@ -22,18 +24,90 @@ def remove_stored_file(storage, name):
     except OSError:
         logger.exception("Could not delete stored image %r", name)
     
-def save_meme_form(form):
-    try:
-        return form.save()
-    except OSError:
-        form.add_error("image","The image could not be saved. Please try again")
-        return None
+class MemeCreateView(AuthenticatedCreateMixin, CreateView):
+    model = Meme
+    form_class = MemeForm
+    template_name = "memes/meme_form.html"
+    success_url = reverse_lazy("meme-slideshow")
+
+    def form_valid(self, form):
+        form.instance.owner = self.request.user
+        response = super().form_valid(form)
+        messages.success(self.request, "Meme created")
+        return response
 
 
-def meme_detail(request, pk):
-    meme = get_object_or_404(Meme, pk=pk)
+class MemeUpdateView(
+    OwnerRequiredMixin,
+    SuccessMessageMixin,
+    UpdateView
+):
+    model = Meme
+    form_class = MemeForm
+    template_name = "memes/meme_edit.html"
+    context_object_name = "meme"
+    success_message = "Meme updated"
 
-    if request.method == "POST":
+    def form_valid(self, form):
+        old_image = self.get_object().image
+
+        try:
+            response = super().form_valid(form)
+        except OSError:
+            form.add_error(
+                "image",
+                "The image could not be saved. Please try again"
+            )
+            return self.form_invalid(form)
+
+        if old_image.name and old_image.name != self.object.image.name:
+            remove_stored_file(old_image.storage, old_image.name)
+
+        return response
+
+
+class MemeDeleteView(
+    OwnerRequiredMixin,
+    SuccessMessageMixin,
+    DeleteView
+):
+    model = Meme
+    template_name = "memes/meme_confirm_delete.html"
+    context_object_name = "meme"
+    success_url = reverse_lazy("meme-slideshow")
+    success_message = "Meme deleted."
+
+    def form_valid(self, form):
+        storage = self.object.image.storage
+        image_name = self.object.image.name
+        response = super().form_valid(form)
+
+        if image_name:
+            remove_stored_file(storage, image_name)
+
+        return response
+
+
+class MemeDetailView(DetailView):
+    model = Meme
+    template_name = "memes/meme_detail.html"
+    context_object_name = "meme"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+
+        if self.request.user.is_authenticated:
+            context["current_vote"] = Vote.objects.filter(
+                meme=self.object,
+                voter=self.request.user
+            ).first()
+        else:
+            context["current_vote"] = None
+
+        return context
+
+    def post(self, request, *args, **kwargs):
+        self.object = self.get_object()
         vote = request.POST.get("vote")
 
         if not request.user.is_authenticated:
@@ -48,102 +122,27 @@ def meme_detail(request, pk):
 
         if value is None:
             messages.error(request, "Select a valid vote.")
-            return redirect("meme-detail", pk=meme.pk)
+            return redirect("meme-detail", pk=self.object.pk)
 
         with transaction.atomic():
             Vote.objects.update_or_create(
-                meme=meme,
+                meme=self.object,
                 voter=request.user,
                 defaults={"value": value}
             )
-            meme.recalculate_rating()
+            self.object.recalculate_rating()
 
         messages.success(request, "Your vote was saved.")
-        return redirect("meme-detail", pk=meme.pk)
+        return redirect("meme-detail", pk=self.object.pk)
 
-    if request.user.is_authenticated:
-        current_vote = Vote.objects.filter(
-            meme=meme,
-            voter=request.user
-        ).first()
-    else:
-        current_vote = None
 
-    context = {
-        "meme": meme,
-        "current_vote": current_vote
-    }
+class MemeSlideshowView(ListView):
+    model = Meme
+    template_name = "memes/meme_slideshow.html"
+    context_object_name = "memes"
 
-    return render(request, "memes/meme_detail.html", context)
+    def get_queryset(self):
+        if self.request.GET.get("sort") == "top":
+            return Meme.objects.popular()
 
-@login_required
-def meme_create(request):
-    if request.method == "POST":
-        form = MemeForm(request.POST, request.FILES)
-
-        if form.is_valid():
-            form.instance.owner = request.user
-            if save_meme_form(form):
-                messages.success(request, "Meme created")
-                return redirect("meme-slideshow")
-    else:
-        form = MemeForm()
-
-    context = {
-        "form": form
-    }
-
-    return render(request, "memes/meme_form.html", context)
-
-def meme_slideshow(request):
-    if request.GET.get("sort")=="top":
-        memes= Meme.objects.popular()
-    else:
-        memes = Meme.objects.all()
-
-    return render(request, "memes/meme_slideshow.html", {"memes": memes})
-
-@login_required
-def meme_edit(request, pk):
-    meme = get_object_or_404(Meme, pk=pk)
-    if meme.owner != request.user and not request.user.is_staff:
-        raise PermissionDenied
-    
-    old_image = meme.image.name
-
-    if request.method == "POST":
-        form = MemeForm(request.POST, request.FILES, instance=meme)
-
-        if form.is_valid():
-            saved_meme= save_meme_form(form)
-            
-            if saved_meme:
-                if old_image and old_image !=saved_meme.image.name:
-                    remove_stored_file(saved_meme.image.storage, old_image)
-                
-                messages.success(request, "Meme updated")
-                return redirect("meme-detail", pk=saved_meme.pk)
-    else:
-        form=MemeForm(instance=meme)
-    
-    return render(request,"memes/meme_edit.html",{"form":form, "meme":meme})
-
-@login_required
-def meme_delete(request, pk):
-    meme = get_object_or_404(Meme, pk=pk)
-    if meme.owner != request.user and not request.user.is_staff:
-        raise PermissionDenied
-
-    if request.method == "POST":
-        storage, image_name = meme.image.storage, meme.image.name
-        meme.delete()
-        if image_name:
-            remove_stored_file(storage, image_name)
-        messages.success(request, "Meme deleted.")
-        return redirect("meme-slideshow")
-    
-    return render(
-        request,
-        "memes/meme_confirm_delete.html",
-        {"meme":meme}
-    )
+        return Meme.objects.all()

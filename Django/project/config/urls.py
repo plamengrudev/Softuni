@@ -19,9 +19,9 @@ from django.urls import include, path, re_path
 from django.conf import settings
 from django.views.static import serve
 
-from memes.views import meme_slideshow
-from config.search_views import search_results, search_suggestions
-from config.views import about
+from memes.views import MemeSlideshowView
+from config.search_views import SearchResultsView, SearchSuggestionsView
+from config.views import AboutView
 
 from django.conf import settings
 from django.contrib.staticfiles.views import serve as static_serve
@@ -31,16 +31,16 @@ handler404 = "config.views.custom_404"
 handler500 = "config.views.custom_500"
 
 urlpatterns = [
-    path("", meme_slideshow, name="home"),
+    path("", MemeSlideshowView.as_view(), name="home"),
     path("admin/", admin.site.urls),
-    path("search/", search_results, name="search-results"),
-    path("search/suggestions/", search_suggestions, name="search-suggestions"),
+    path("search/", SearchResultsView.as_view(), name="search-results"),
+    path("search/suggestions/", SearchSuggestionsView.as_view(), name="search-suggestions"),
     path("accounts/", include("accounts.urls")),
     path("",include("catalog.urls")),
     path("", include("memes.urls")),
     path("", include("showcases.urls")),
     path("", include("community.urls")),
-    path('about/', about, name="about")
+    path('about/', AboutView.as_view(), name="about")
 ]
 
 urlpatterns += [

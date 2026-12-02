@@ -1,5 +1,5 @@
-from django.shortcuts import render
 from django.urls import reverse
+from django.views.generic import TemplateView
 
 from catalog.models import Category, Tag
 from memes.models import Meme
@@ -30,23 +30,27 @@ def find_matches(query, limit=None):
     return results
 
 
-def search_suggestions(request):
-    query = request.GET.get("q", "").strip()[:100]
-    results = find_matches(query, limit=4) if len(query) >= 2 else []
+class SearchSuggestionsView(TemplateView):
+    template_name = "search/_suggestions.html"
 
-    return render(
-        request,
-        "search/_suggestions.html",
-        {"query": query, "results": results},
-    )
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        query = self.request.GET.get("q", "").strip()[:100]
+        context["query"] = query
+        context["results"] = (
+            find_matches(query, limit=4)
+            if len(query) >= 2
+            else []
+        )
+        return context
 
 
-def search_results(request):
-    query = request.GET.get("q", "").strip()[:100]
-    results = find_matches(query) if query else []
+class SearchResultsView(TemplateView):
+    template_name = "search/results.html"
 
-    return render(
-        request,
-        "search/results.html",
-        {"query": query, "results": results},
-    )
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        query = self.request.GET.get("q", "").strip()[:100]
+        context["query"] = query
+        context["results"] = find_matches(query) if query else []
+        return context
