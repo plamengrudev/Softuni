@@ -24,6 +24,9 @@
                 <details class="profile-menu">
                     <summary>{{ user.display_name|default:user.username }}</summary>
                     <div class="profile-menu-items">
+                        <a href="{% url 'accounts:dashboard' %}">
+                            Dashboard
+                        </a>
                         <a href="{% url 'accounts:profile-detail' user.username %}">
                             My profile
                         </a>

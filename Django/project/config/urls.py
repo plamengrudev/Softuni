@@ -36,6 +36,7 @@ urlpatterns = [
     path("search/", SearchResultsView.as_view(), name="search-results"),
     path("search/suggestions/", SearchSuggestionsView.as_view(), name="search-suggestions"),
     path("accounts/", include("accounts.urls")),
+    path("api/v1/", include("api.urls")),
     path("",include("catalog.urls")),
     path("", include("memes.urls")),
     path("", include("showcases.urls")),

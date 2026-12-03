@@ -2,6 +2,10 @@ from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from catalog.models import Category
+from memes.models import Meme
+from showcases.models import Showcase
+
 User = get_user_model()
 
 
@@ -175,3 +179,64 @@ class ProfileTests(TestCase):
 
         self.user.refresh_from_db()
         self.assertEqual(self.user.username, "profile-member")
+
+
+class DashboardTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="dashboard-owner",
+            password="A-strong-password-2026"
+        )
+        self.other_user = User.objects.create_user(
+            username="dashboard-other",
+            password="A-strong-password-2026"
+        )
+        self.category = Category.objects.create(name="Dashboard")
+        self.owned_meme = Meme.objects.create(
+            title="Owned dashboard meme",
+            image="memes/dashboard-owned.png",
+            category=self.category,
+            owner=self.user
+        )
+        self.other_meme = Meme.objects.create(
+            title="Other dashboard meme",
+            image="memes/dashboard-other.png",
+            category=self.category,
+            owner=self.other_user
+        )
+        self.owned_collection = Showcase.objects.create(
+            title="Owned dashboard collection",
+            owner=self.user
+        )
+        self.other_collection = Showcase.objects.create(
+            title="Other dashboard collection",
+            owner=self.other_user
+        )
+
+    def test_dashboard_requires_authentication(self):
+        response = self.client.get(reverse("accounts:dashboard"))
+
+        self.assertRedirects(
+            response,
+            f"{reverse('accounts:login')}?next="
+            f"{reverse('accounts:dashboard')}"
+        )
+
+    def test_dashboard_displays_only_users_content(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("accounts:dashboard"))
+
+        self.assertContains(response, self.owned_meme.title)
+        self.assertNotContains(response, self.other_meme.title)
+        self.assertContains(response, self.owned_collection.title)
+        self.assertNotContains(response, self.other_collection.title)
+
+    def test_dashboard_displays_correct_counts(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("accounts:dashboard"))
+
+        self.assertEqual(response.context["meme_count"], 1)
+        self.assertEqual(response.context["collection_count"], 1)
+        self.assertEqual(response.context["comment_count"], 0)

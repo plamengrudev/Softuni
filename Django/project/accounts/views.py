@@ -2,7 +2,10 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView, LogoutView
 from django.contrib.messages.views import SuccessMessageMixin
 from django.urls import reverse_lazy
-from django.views.generic import CreateView, DetailView, UpdateView
+from django.views.generic import CreateView, DetailView, TemplateView, UpdateView
+
+from memes.models import Meme
+from showcases.models import Showcase
 
 from .forms import LoginForm, ProfileForm, RegistrationForm
 from .models import User
@@ -53,3 +56,25 @@ class ProfileUpdateView(
             "accounts:profile-detail",
             kwargs={"username": self.object.username}
         )
+
+
+class DashboardView(LoginRequiredMixin, TemplateView):
+    template_name = "accounts/dashboard.html"
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+
+        context["owned_memes"] = Meme.objects.filter(
+            owner=self.request.user
+        ).select_related("category").prefetch_related("tags")[:8]
+
+        context["owned_collections"] = Showcase.objects.filter(
+            owner=self.request.user
+        ).prefetch_related("memes")[:8]
+
+        context["meme_count"] = self.request.user.memes.count()
+        context["collection_count"] = (
+            self.request.user.collections.count()
+        )
+        context["comment_count"] = self.request.user.comments.count()
+        return context

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% load meme_tags %}
+
+{% block title %}Dashboard | Meme Atlas{% endblock %}
+
+{% block content %}
+    <section>
+        <h1>My dashboard</h1>
+
+        <ul class="dashboard-stats">
+            <li>{{ meme_count }} meme{{ meme_count|pluralize }}</li>
+            <li>{{ collection_count }} collection{{ collection_count|pluralize }}</li>
+            <li>{{ comment_count }} comment{{ comment_count|pluralize }}</li>
+        </ul>
+
+        <h2>My recent memes</h2>
+        {% if owned_memes %}
+            <div class="meme-grid">
+                {% for meme in owned_memes %}
+                    {% meme_card meme %}
+                {% endfor %}
+            </div>
+        {% else %}
+            <p>
+                You have not uploaded a meme yet.
+                <a href="{% url 'meme-create' %}">Create one</a>.
+            </p>
+        {% endif %}
+
+        <h2>My recent collections</h2>
+        {% if owned_collections %}
+            <ul>
+                {% for collection in owned_collections %}
+                    <li>
+                        <a href="{{ collection.get_absolute_url }}">
+                            {{ collection.title }}
+                        </a>
+                        — {{ collection.memes.count }} meme{{ collection.memes.count|pluralize }}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p>
+                You have no collections yet.
+                <a href="{% url 'collection-create' %}">Create one</a>.
+            </p>
+        {% endif %}
+    </section>
+{% endblock %}
