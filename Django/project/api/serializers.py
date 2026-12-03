@@ -52,15 +52,22 @@ class MemeSerializer(serializers.ModelSerializer):
             "id",
             "title",
             "image",
+            "thumbnail",
             "owner",
             "category",
             "category_name",
             "tags",
             "tag_names",
             "rating",
+            "processing_status",
             "created_at"
         ]
-        read_only_fields = ["rating", "created_at"]
+        read_only_fields = [
+            "thumbnail",
+            "processing_status",
+            "rating",
+            "created_at"
+        ]
 
     def validate_title(self, value):
         title = value.strip()

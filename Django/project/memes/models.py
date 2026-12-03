@@ -10,6 +10,12 @@ class MemeQuerySet(models.QuerySet):
         return self.order_by("-rating", "-created_at", "-pk")
 
 class Meme(models.Model):
+    class ProcessingStatus(models.TextChoices):
+        PENDING = "pending", "Pending"
+        PROCESSING = "processing", "Processing"
+        READY = "ready", "Ready"
+        FAILED = "failed", "Failed"
+
     title = models.CharField(max_length=80)
     
     owner = models.ForeignKey(
@@ -21,6 +27,17 @@ class Meme(models.Model):
     image = models.ImageField(
         upload_to="memes/",
     )
+    
+    thumbnail = models.ImageField(
+        upload_to="memes/thumbnails/",
+        blank=True
+    )
+    processing_status = models.CharField(
+        max_length=20,
+        choices=ProcessingStatus.choices,
+        default=ProcessingStatus.PENDING
+    )
+    processing_error = models.TextField(blank=True)
 
     category = models.ForeignKey(
         "catalog.Category",
@@ -37,9 +54,6 @@ class Meme(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     rating = models.IntegerField(default=0)
     objects = MemeQuerySet.as_manager()
-    
-    
-
     class Meta:
         ordering = ["-created_at", "-pk"]
 
@@ -63,5 +77,6 @@ class Meme(models.Model):
 
     def __str__(self):
         return self.title
+
 
     

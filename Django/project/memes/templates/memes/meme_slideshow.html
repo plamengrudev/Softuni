@@ -28,12 +28,14 @@
                 >
                     <h2>{{ meme.title }}</h2>
 
-                    {% if meme.image %}
+                    {% if meme.thumbnail or meme.image %}
                         <a href="{% url 'meme-detail' meme.pk %}">
                             <img
-                                src="{{ meme.image.url }}"
+                                src="{% if meme.thumbnail %}{{ meme.thumbnail.url }}{% else %}{{ meme.image.url }}{% endif %}"
                                 alt="{{ meme.title }}"
                                 width="600"
+                                loading="{% if forloop.first %}eager{% else %}lazy{% endif %}"
+                                decoding="async"
                             >
                         </a>
                     {% endif %}

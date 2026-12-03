@@ -14,6 +14,7 @@ from django.urls import reverse_lazy
 from .forms import MemeForm
 from .models import Meme
 from .mixins import AuthenticatedCreateMixin, OwnerRequiredMixin
+from .tasks import generate_meme_thumbnail
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,9 @@ class MemeCreateView(AuthenticatedCreateMixin, CreateView):
     def form_valid(self, form):
         form.instance.owner = self.request.user
         response = super().form_valid(form)
+        transaction.on_commit(
+            lambda: generate_meme_thumbnail.delay(form.instance.pk)
+        )
         messages.success(self.request, "Meme created")
         return response
 
@@ -50,6 +54,7 @@ class MemeUpdateView(
 
     def form_valid(self, form):
         old_image = self.get_object().image
+        image_changed = "image" in form.changed_data
 
         try:
             response = super().form_valid(form)
@@ -62,6 +67,22 @@ class MemeUpdateView(
 
         if old_image.name and old_image.name != self.object.image.name:
             remove_stored_file(old_image.storage, old_image.name)
+
+        if image_changed:
+            if self.object.thumbnail:
+                self.object.thumbnail.delete(save=False)
+
+            self.object.thumbnail = ""
+            self.object.processing_status = Meme.ProcessingStatus.PENDING
+            self.object.processing_error = ""
+            self.object.save(update_fields=[
+                "thumbnail",
+                "processing_status",
+                "processing_error"
+            ])
+            transaction.on_commit(
+                lambda: generate_meme_thumbnail.delay(self.object.pk)
+            )
 
         return response
 
@@ -80,10 +101,15 @@ class MemeDeleteView(
     def form_valid(self, form):
         storage = self.object.image.storage
         image_name = self.object.image.name
+        thumbnail_storage = self.object.thumbnail.storage
+        thumbnail_name = self.object.thumbnail.name
         response = super().form_valid(form)
 
         if image_name:
             remove_stored_file(storage, image_name)
+
+        if thumbnail_name:
+            remove_stored_file(thumbnail_storage, thumbnail_name)
 
         return response
 

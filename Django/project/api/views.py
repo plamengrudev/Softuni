@@ -1,11 +1,15 @@
 from rest_framework.permissions import IsAuthenticatedOrReadOnly
 from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 
+from django.db import transaction
 from django.utils import timezone
+from django.db import transaction
 
 from catalog.models import Category, Tag
 from community.models import Comment, Report
 from memes.models import Meme
+from memes.tasks import generate_meme_thumbnail
+from memes.tasks import generate_meme_thumbnail
 from showcases.models import Showcase
 
 from .permissions import (
@@ -46,7 +50,10 @@ class MemeViewSet(ModelViewSet):
         ).prefetch_related("tags")
 
     def perform_create(self, serializer):
-        serializer.save(owner=self.request.user)
+        meme = serializer.save(owner=self.request.user)
+        transaction.on_commit(
+            lambda: generate_meme_thumbnail.delay(meme.pk)
+        )
 
 
 class CollectionViewSet(ModelViewSet):
@@ -62,7 +69,30 @@ class CollectionViewSet(ModelViewSet):
         ).prefetch_related("memes")
 
     def perform_create(self, serializer):
-        serializer.save(owner=self.request.user)
+        meme = serializer.save(owner=self.request.user)
+        transaction.on_commit(
+            lambda: generate_meme_thumbnail.delay(meme.pk)
+        )
+
+    def perform_update(self, serializer):
+        image_changed = "image" in serializer.validated_data
+        meme = serializer.save()
+
+        if image_changed:
+            if meme.thumbnail:
+                meme.thumbnail.delete(save=False)
+
+            meme.thumbnail = ""
+            meme.processing_status = Meme.ProcessingStatus.PENDING
+            meme.processing_error = ""
+            meme.save(update_fields=[
+                "thumbnail",
+                "processing_status",
+                "processing_error"
+            ])
+            transaction.on_commit(
+                lambda: generate_meme_thumbnail.delay(meme.pk)
+            )
 
 
 class CommentViewSet(ModelViewSet):
@@ -109,7 +139,16 @@ class ReportViewSet(ModelViewSet):
         serializer.save(reporter=self.request.user)
 
     def perform_update(self, serializer):
-        serializer.save(
-            reviewed_by=self.request.user,
-            reviewed_at=timezone.now()
-        )
+        image_changed = "image" in serializer.validated_data
+        meme = serializer.save()
+
+        if image_changed:
+            meme.processing_status = Meme.ProcessingStatus.PENDING
+            meme.processing_error = ""
+            meme.save(update_fields=[
+                "processing_status",
+                "processing_error"
+            ])
+            transaction.on_commit(
+                lambda: generate_meme_thumbnail.delay(meme.pk)
+            )

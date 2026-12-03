@@ -1,10 +1,18 @@
-from django.test import TestCase
-from catalog.models import Category
+from io import BytesIO
+from unittest.mock import patch
+
+from celery.exceptions import Retry
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+from PIL import Image
+
+from catalog.models import Category
 
 from community.models import Vote
 
 from .models import Meme
+from .tasks import generate_meme_thumbnail
 
 User = get_user_model()
 
@@ -180,3 +188,80 @@ class MemeOwnershipTests(TestCase):
         response = self.client.get(f"/memes/{self.meme.pk}/edit/")
 
         self.assertEqual(response.status_code, 200)
+
+
+class MemeThumbnailTaskTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username="thumbnail-owner",
+            password="A-strong-password-2026"
+        )
+        self.category = Category.objects.create(name="Thumbnail testing")
+
+        buffer = BytesIO()
+        Image.new("RGB", (1200, 800), "blue").save(
+            buffer,
+            format="JPEG"
+        )
+
+        self.meme = Meme.objects.create(
+            title="Thumbnail task meme",
+            image=SimpleUploadedFile(
+                "large-image.jpg",
+                buffer.getvalue(),
+                content_type="image/jpeg"
+            ),
+            category=self.category,
+            owner=self.owner
+        )
+
+    @override_settings(
+        CELERY_TASK_ALWAYS_EAGER=True,
+        CELERY_TASK_EAGER_PROPAGATES=True
+    )
+    def test_task_generates_thumbnail_and_updates_status(self):
+        result = generate_meme_thumbnail.apply(
+            args=[self.meme.pk]
+        ).get()
+
+        self.meme.refresh_from_db()
+
+        self.assertEqual(result["status"], "ready")
+        self.assertEqual(
+            self.meme.processing_status,
+            Meme.ProcessingStatus.READY
+        )
+        self.assertTrue(self.meme.thumbnail)
+        self.assertEqual(self.meme.processing_error, "")
+
+        with self.meme.thumbnail.open("rb") as thumbnail_file:
+            with Image.open(thumbnail_file) as thumbnail:
+                self.assertLessEqual(thumbnail.width, 640)
+                self.assertLessEqual(thumbnail.height, 640)
+
+    def test_task_safely_skips_deleted_meme(self):
+        result = generate_meme_thumbnail.apply(
+            args=[999999]
+        ).get()
+
+        self.assertEqual(result["status"], "skipped")
+        self.assertEqual(result["reason"], "meme_deleted")
+
+    @override_settings(
+        CELERY_TASK_ALWAYS_EAGER=True,
+        CELERY_TASK_EAGER_PROPAGATES=True
+    )
+    @patch("memes.tasks.Image.open", side_effect=OSError("disk read failed"))
+    def test_task_records_failure_before_retry_raises(self, image_open):
+        with self.assertRaises(Retry):
+            generate_meme_thumbnail.apply(
+                args=[self.meme.pk],
+                throw=True
+            ).get()
+
+        self.meme.refresh_from_db()
+        self.assertEqual(
+            self.meme.processing_status,
+            Meme.ProcessingStatus.FAILED
+        )
+        self.assertIn("disk read failed", self.meme.processing_error)
