@@ -1,60 +1,180 @@
 # Usage
 
-Meme Atlas is a Django web application for cataloguing memes by category and tag, viewing them in a slideshow, and collecting them into collections.
+Meme Atlas supports public browsing plus authenticated member and moderator workflows.
 
-## Features
+## Public section
 
-- Create and browse categories and tags.
-- Upload memes, assign each to a category, and optionally add tags.
-- View, edit, and delete memes.
-- Browse memes in a slideshow.
-- Create, browse, edit, and delete collections containing selected memes.
-- Browse paginated memes by category, tag, or collection.
-- Custom 404 page.
-- Rate a meme up or down. The slideshow can also be ordered by top rating with `?sort=top` or by selecting from the dropdown, soring by Newest or Top Rated.
-- Search memes, categories, collections, and tags. Live suggestions use HTMX from `https://unpkg.com/htmx.org@2.0.4` and need a network connection.
-- About page and custom 500 page.
+Anonymous visitors can:
 
-Categories and tags can be deleted, but not edited. A category that still has memes cannot be deleted.
+- Browse the meme slideshow.
+- Sort memes by newest or top rating.
+- Open meme, category, tag, collection, and profile details.
+- Search memes, categories, tags, and collections.
+- Read custom 404 and 500 pages.
+- View the About page.
 
-Authentication is not included, as specified by the project requirements.
+## Accounts
 
-## Getting started in the app
+Register with a unique username, unique email address, optional display name, and password. Successful registration creates a `Member` account and redirects to login.
 
-1. Use **Categories** to create at least one category.
+The profile menu provides:
+
+- Dashboard.
+- Public profile.
+- Profile editing.
+- POST-only, CSRF-protected logout.
+
+Members can edit their own email, display name, biography, and avatar. Username remains disabled in the profile form.
+
+## Dashboard
+
+The authenticated dashboard shows only the current user's:
+
+- Meme count.
+- Collection count.
+- Comment count.
+- Recent memes.
+- Recent collections.
+
+Empty states link to the corresponding creation page.
+
+## Categories and tags
+
+1. Open **Categories**.
 
    ![Create a category](images/create-category.png)
 
-2. Use **Tags** to create any tags you want to use.
+2. Create a unique category.
+3. Open **Tags**.
 
    ![Create a tag](images/create-tag.png)
 
-3. Use **Create Meme** to upload an image, enter a title, choose a category, and optionally assign tags.
+4. Create a unique tag.
+
+A category cannot be deleted while it still owns memes. Category and tag detail pages display paginated related memes.
+
+## Memes
+
+1. Sign in and select **Create a meme**.
 
    ![Create a meme](images/create-meme.png)
 
-4. Open **Collections** and create a collection, optionally selecting memes for it.
+2. Upload a valid image no larger than 5 MB.
+3. Enter a unique title.
+4. Select a category.
+5. Select no more than five tags.
+
+The server assigns the authenticated user as owner. Owners and staff can edit or delete the meme. Other authenticated users receive 403 for direct owner-only requests, and anonymous users are redirected to login.
+
+All deletion flows use confirmation forms.
+
+### Image processing
+
+After upload, Celery generates a maximum 640×640 JPEG thumbnail. Processing states are:
+
+- `pending`
+- `processing`
+- `ready`
+- `failed`
+
+Cards and the slideshow use the thumbnail when available and fall back to the original image. Meme detail pages retain the original full image. Later slideshow images use browser lazy loading.
+
+## Voting
+
+Meme details provide upvote and downvote controls:
+
+- Voting requires authentication.
+- Each member has one stored vote per meme.
+- Changing direction updates the existing vote.
+- The rating is recalculated from persistent vote records.
+- The selected choice is exposed accessibly.
+
+## Comments
+
+Authenticated members can comment on memes. Authors and staff can edit or delete comments. Deletion requires confirmation, and comment bodies are validated.
+
+## Collections
+
+1. Open **Collections**.
+2. Select **Create a collection**.
 
    ![Create a collection](images/create-collection.png)
 
-5. Browse the slideshow and the category, tag, and collection detail pages.
+3. Enter a title and optional description.
+4. Select up to 20 memes.
 
-   ![Meme slideshow](images/slideshow.png)
+Only the owner or staff can update or delete a collection. Deleting a collection does not delete its memes.
 
-Uploaded images are stored under `media/memes/`. The current URL configuration serves local uploaded media through Django for development and course evaluation. This built-in serving route is not intended for production deployment; use a production web server or a dedicated media-storage service when deploying.
+## Search and slideshow
 
-## Models
+Search covers:
 
-- `Category` (`catalog`) — `name`. Many memes belong to one category (`ForeignKey`, `on_delete=PROTECT`).
-- `Tag` (`catalog`) — `name`. Many-to-many with `Meme`.
-- `Meme` (`memes`) — `title`, `image`, `created_at`, `rating`.
-- `Showcase` (`showcases`) — `title`, `description`, `created_at`. Many-to-many with `Meme`. Shown in the interface as a collection.
+- Meme titles.
+- Category names.
+- Tag names.
+- Collection titles.
 
-## Project structure
+The slideshow can be ordered by newest or top rating.
 
-- `catalog/` — categories and tags.
-- `memes/` — memes, upload handling, slideshow, and the custom template filter.
-- `showcases/` — the internal Django app for user-facing collections.
-- `config/` — Django project settings, root URLs, and custom error handler.
-- `templates/` — shared base, home, pagination, and custom 404 and 500 templates.
-- `media/` — uploaded meme images (created/used at runtime).
+![Meme slideshow](images/slideshow.png)
+
+Live suggestions use HTMX from `https://unpkg.com/htmx.org@2.0.4` and require network access.
+
+## Reports and moderation
+
+A signed-in user other than the owner can report a meme. Report reasons must be at least 10 characters, and the same member cannot report the same meme more than once.
+
+Moderators and staff receive a **Moderation** link in navigation and the footer. They can:
+
+- Filter all/open/reviewed/dismissed reports.
+- Open report details.
+- Update review status.
+
+The server automatically records the reviewer and review time. Regular members receive 403 for direct moderation requests.
+
+## Roles
+
+The migration creates:
+
+- `Member`: normal content and interaction permissions.
+- `Moderator`: member permissions plus report review and catalog moderation permissions.
+
+Superusers retain full access. New public registrations join `Member` automatically.
+
+## Admin
+
+The Django Admin provides:
+
+- User, group, and permission management.
+- Meme processing status/error review.
+- Category, tag, collection, comment, vote, and report management.
+- Moderator assignment.
+
+## REST API
+
+The browsable API root is `/api/v1/`.
+
+Available resources:
+
+```text
+/api/v1/memes/
+/api/v1/categories/
+/api/v1/tags/
+/api/v1/collections/
+/api/v1/comments/
+/api/v1/reports/
+```
+
+Public list/detail access is available where appropriate. Writes require session authentication, CSRF protection, and the relevant ownership or moderator permissions. Lists are paginated.
+
+## Initial setup walkthrough
+
+1. Run migrations.
+2. Create a superuser.
+3. Create or register a regular member.
+4. Assign a trusted user to `Moderator` when report review is needed.
+5. Create categories and tags.
+6. Upload a meme and confirm its thumbnail becomes ready.
+7. Create comments and collections.
+8. Report the meme from another account and review the report as moderator.
+
