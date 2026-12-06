@@ -1,4 +1,5 @@
 from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin, PermissionRequiredMixin
 from django.db.models import ProtectedError
 from django.http import HttpResponseRedirect
 from django.views.generic import ListView, CreateView, DeleteView, DetailView
@@ -17,7 +18,7 @@ class CategoryListView(ListView):
 
 
 
-class CategoryCreateView(SuccessMessageMixin, CreateView):
+class CategoryCreateView(LoginRequiredMixin, SuccessMessageMixin, CreateView):
     model = Category
     form_class= CategoryForm
     template_name = "catalog/category_form.html"
@@ -30,7 +31,8 @@ class CategoryDetailView(PaginatedMemesMixin, DetailView):
     template_name = "catalog/category_detail.html"
 
 
-class CategoryDeleteView(SuccessMessageMixin,DeleteView):
+class CategoryDeleteView(PermissionRequiredMixin, SuccessMessageMixin, DeleteView):
+    permission_required = "catalog.delete_category"
     model = Category
     template_name = "catalog/category_confirm_delete.html"
     success_url = reverse_lazy("category-list")
@@ -51,7 +53,7 @@ class TagListView(ListView):
     context_object_name = "tags"
 
 
-class TagCreateView(SuccessMessageMixin,CreateView):
+class TagCreateView(LoginRequiredMixin, SuccessMessageMixin, CreateView):
     model = Tag
     form_class=TagForm
     template_name = "catalog/tag_form.html"
@@ -62,7 +64,8 @@ class TagDetailView(PaginatedMemesMixin, DetailView):
     model = Tag
     template_name = "catalog/tag_detail.html" 
 
-class TagDeleteView(SuccessMessageMixin,DeleteView):
+class TagDeleteView(PermissionRequiredMixin, SuccessMessageMixin, DeleteView):
+    permission_required = "catalog.delete_tag"
     model = Tag
     template_name= "catalog/tag_confirm_delete.html"
     success_url=reverse_lazy("tag-list")

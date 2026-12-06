@@ -7,7 +7,9 @@
 
     <p>
         <a href="{% url 'category-list' %}">Back to categories</a>
+        {% if perms.catalog.delete_category %}
         <a href="{% url 'category-delete' category.pk %}" title="Only empty categories can be deleted">Delete category</a>
+        {% endif %}
     </p>
 
     {% if page_obj.object_list %}

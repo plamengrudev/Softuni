@@ -5,9 +5,11 @@
 {% block content %}
     <h1>Tags</h1>
 
+    {% if user.is_authenticated %}
     <p>
         <a href="{% url 'tag-create' %}">Create a tag</a>
     </p>
+    {% endif %}
 
     {% if tags %}
         <ul>

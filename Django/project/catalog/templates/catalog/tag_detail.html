@@ -8,7 +8,9 @@
 
     <p>
         <a href="{% url 'tag-list' %}">Back to tags</a>
+        {% if perms.catalog.delete_tag %}
         <a href="{% url 'tag-delete' tag.pk %}" title="Memes keep existing, only the tag is removed">Delete tag</a>
+        {% endif %}
     </p>
 
     {% if page_obj.object_list %}

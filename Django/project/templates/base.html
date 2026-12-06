@@ -20,6 +20,7 @@
                 <a href="{% url 'collection-list' %}">Collections</a>
                 <a href="{% url 'category-list' %}">Categories</a>
                 <a href="{% url 'tag-list' %}">Tags</a>
+                <a href="{% url 'api-root' %}">API</a>
                 {% if user.is_authenticated %}
                 <details class="profile-menu">
                     <summary>{{ user.display_name|default:user.username }}</summary>
@@ -89,6 +90,9 @@
         </p>
         <p>
             <a href="{% url 'tag-list' %}">Tags</a>
+        </p>
+        <p>
+            <a href="{% url 'api-root' %}">API</a>
         </p>
         {% if perms.community.change_report %}
         <p>

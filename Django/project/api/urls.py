@@ -11,9 +11,9 @@ from .views import (
 
 router = DefaultRouter()
 router.register("memes", MemeViewSet, basename="meme")
-router.register("categories", CategoryViewSet, basename="category")
-router.register("tags", TagViewSet, basename="tag")
-router.register("collections", CollectionViewSet, basename="collection")
+router.register("categories", CategoryViewSet, basename="api-category")
+router.register("tags", TagViewSet, basename="api-tag")
+router.register("collections", CollectionViewSet, basename="api-collection")
 router.register("comments", CommentViewSet, basename="comment")
 router.register("reports", ReportViewSet, basename="report")
 

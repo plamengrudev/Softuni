@@ -2,9 +2,11 @@ from django.test import TestCase
 
 # Create your tests here.
 from io import BytesIO
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
+from django.urls import reverse
 from django.core.files.uploadedfile import SimpleUploadedFile
 from PIL import Image
 from rest_framework import status
@@ -119,6 +121,87 @@ class ApiAccessTests(APITestCase):
             Meme.objects.filter(pk=self.meme.pk).exists()
         )
 
+    def test_meme_detail_nests_public_owner_data(self):
+        response = self.client.get(
+            f"/api/v1/memes/{self.meme.pk}/"
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            response.data["owner"],
+            {
+                "username": self.owner.username,
+                "display_name": ""
+            }
+        )
+
+    @patch("api.views.generate_meme_thumbnail.delay")
+    def test_text_only_meme_update_does_not_queue_thumbnail(
+        self,
+        thumbnail_task
+    ):
+        self.client.force_authenticate(self.owner)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.patch(
+                f"/api/v1/memes/{self.meme.pk}/",
+                {"title": "Updated API title"},
+                format="json"
+            )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+            response.data
+        )
+        thumbnail_task.assert_not_called()
+
+    @patch("api.views.generate_meme_thumbnail.delay")
+    def test_image_update_resets_and_queues_thumbnail(
+        self,
+        thumbnail_task
+    ):
+        self.client.force_authenticate(self.owner)
+        self.meme.thumbnail = "memes/thumbnails/stale.jpg"
+        self.meme.processing_status = Meme.ProcessingStatus.READY
+        self.meme.processing_error = "stale error"
+        self.meme.save(update_fields=[
+            "thumbnail",
+            "processing_status",
+            "processing_error"
+        ])
+        buffer = BytesIO()
+        Image.new("RGB", (12, 12), "blue").save(
+            buffer,
+            format="PNG"
+        )
+        image = SimpleUploadedFile(
+            "replacement.png",
+            buffer.getvalue(),
+            content_type="image/png"
+        )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.patch(
+                f"/api/v1/memes/{self.meme.pk}/",
+                {"image": image},
+                format="multipart"
+            )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+            response.data
+        )
+        self.meme.refresh_from_db()
+        self.assertEqual(
+            self.meme.processing_status,
+            Meme.ProcessingStatus.PENDING
+        )
+        self.assertFalse(self.meme.thumbnail)
+        self.assertEqual(self.meme.processing_error, "")
+        thumbnail_task.assert_called_once_with(self.meme.pk)
+
 
 class ApiCollectionAndCommentTests(APITestCase):
     def setUp(self):
@@ -160,6 +243,31 @@ class ApiCollectionAndCommentTests(APITestCase):
             response.status_code,
             status.HTTP_403_FORBIDDEN
         )
+
+    @patch("api.views.generate_meme_thumbnail.delay")
+    def test_collection_creation_does_not_queue_meme_task(
+        self,
+        thumbnail_task
+    ):
+        self.client.force_authenticate(self.owner)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                "/api/v1/collections/",
+                {
+                    "title": "A second API collection",
+                    "description": "No thumbnail task should be queued.",
+                    "memes": [self.meme.pk]
+                },
+                format="json"
+            )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+            response.data
+        )
+        thumbnail_task.assert_not_called()
 
     def test_comment_author_is_assigned_from_request(self):
         self.client.force_authenticate(self.other_user)
@@ -245,6 +353,32 @@ class ApiReportTests(APITestCase):
             self.member
         )
 
+    def test_duplicate_report_returns_validation_error(self):
+        Report.objects.create(
+            meme=self.meme,
+            reporter=self.member,
+            reason="An existing API report."
+        )
+        self.client.force_authenticate(self.member)
+
+        response = self.client.post(
+            "/api/v1/reports/",
+            {
+                "meme": self.meme.pk,
+                "reason": "A duplicate API report."
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST
+        )
+        self.assertIn(
+            "already reported",
+            str(response.data).lower()
+        )
+
     def test_member_cannot_list_reports(self):
         self.client.force_authenticate(self.member)
 
@@ -267,3 +401,62 @@ class ApiReportTests(APITestCase):
 
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.data["count"], 1)
+
+    def test_moderator_can_review_report_without_changing_reason(self):
+        report = Report.objects.create(
+            meme=self.meme,
+            reporter=self.member,
+            reason="The original report reason."
+        )
+        self.client.force_authenticate(self.moderator)
+
+        response = self.client.patch(
+            f"/api/v1/reports/{report.pk}/",
+            {
+                "status": Report.Status.REVIEWED,
+                "reason": "A moderator cannot rewrite this."
+            },
+            format="json"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+            response.data
+        )
+        report.refresh_from_db()
+        self.assertEqual(report.status, Report.Status.REVIEWED)
+        self.assertEqual(report.reviewed_by, self.moderator)
+        self.assertIsNotNone(report.reviewed_at)
+        self.assertEqual(report.reason, "The original report reason.")
+
+
+class ApiRootRouteTests(APITestCase):
+    def test_catalog_router_names_do_not_collide_with_html_routes(self):
+        self.assertEqual(reverse("category-list"), "/categories/")
+        self.assertEqual(reverse("tag-list"), "/tags/")
+        self.assertEqual(reverse("collection-list"), "/collections/")
+        self.assertEqual(
+            reverse("api-category-list"),
+            "/api/v1/categories/"
+        )
+        self.assertEqual(reverse("api-tag-list"), "/api/v1/tags/")
+        self.assertEqual(
+            reverse("api-collection-list"),
+            "/api/v1/collections/"
+        )
+        self.assertEqual(reverse("api-root"), "/api/v1/")
+
+    def test_api_root_links_use_json_routes(self):
+        response = self.client.get("/api/v1/")
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn("/api/v1/categories/", response.data["categories"])
+        self.assertIn("/api/v1/tags/", response.data["tags"])
+        self.assertIn("/api/v1/collections/", response.data["collections"])
+
+    def test_navigation_and_footer_link_to_api_root(self):
+        response = self.client.get(reverse("home"))
+        api_root = reverse("api-root")
+
+        self.assertContains(response, f'href="{api_root}"', count=2)

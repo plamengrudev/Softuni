@@ -1,29 +1,32 @@
-from rest_framework.permissions import IsAuthenticatedOrReadOnly
-from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
+import logging
 
 from django.db import transaction
 from django.utils import timezone
-from django.db import transaction
+from rest_framework.permissions import IsAuthenticatedOrReadOnly
+from rest_framework.viewsets import ModelViewSet, ReadOnlyModelViewSet
 
 from catalog.models import Category, Tag
 from community.models import Comment, Report
 from memes.models import Meme
 from memes.tasks import generate_meme_thumbnail
-from memes.tasks import generate_meme_thumbnail
 from showcases.models import Showcase
 
 from .permissions import (
     CanReviewReports,
-    IsOwnerOrStaffForChanges
+    IsOwnerOrStaffForChanges,
+    IsReporterOrModerator
 )
 from .serializers import (
     CategorySerializer,
     CollectionSerializer,
     CommentSerializer,
     MemeSerializer,
+    ReportReviewSerializer,
     ReportSerializer,
     TagSerializer
 )
+
+logger = logging.getLogger(__name__)
 
 
 class CategoryViewSet(ReadOnlyModelViewSet):
@@ -55,6 +58,39 @@ class MemeViewSet(ModelViewSet):
             lambda: generate_meme_thumbnail.delay(meme.pk)
         )
 
+    def perform_update(self, serializer):
+        image_changed = "image" in serializer.validated_data
+        old_image_storage = serializer.instance.image.storage
+        old_image_name = serializer.instance.image.name
+        meme = serializer.save()
+
+        if not image_changed:
+            return
+
+        if old_image_name and old_image_name != meme.image.name:
+            try:
+                old_image_storage.delete(old_image_name)
+            except OSError:
+                logger.exception(
+                    "Could not delete replaced meme image %r",
+                    old_image_name
+                )
+
+        if meme.thumbnail:
+            meme.thumbnail.delete(save=False)
+
+        meme.thumbnail = ""
+        meme.processing_status = Meme.ProcessingStatus.PENDING
+        meme.processing_error = ""
+        meme.save(update_fields=[
+            "thumbnail",
+            "processing_status",
+            "processing_error"
+        ])
+        transaction.on_commit(
+            lambda: generate_meme_thumbnail.delay(meme.pk)
+        )
+
 
 class CollectionViewSet(ModelViewSet):
     serializer_class = CollectionSerializer
@@ -69,30 +105,7 @@ class CollectionViewSet(ModelViewSet):
         ).prefetch_related("memes")
 
     def perform_create(self, serializer):
-        meme = serializer.save(owner=self.request.user)
-        transaction.on_commit(
-            lambda: generate_meme_thumbnail.delay(meme.pk)
-        )
-
-    def perform_update(self, serializer):
-        image_changed = "image" in serializer.validated_data
-        meme = serializer.save()
-
-        if image_changed:
-            if meme.thumbnail:
-                meme.thumbnail.delete(save=False)
-
-            meme.thumbnail = ""
-            meme.processing_status = Meme.ProcessingStatus.PENDING
-            meme.processing_error = ""
-            meme.save(update_fields=[
-                "thumbnail",
-                "processing_status",
-                "processing_error"
-            ])
-            transaction.on_commit(
-                lambda: generate_meme_thumbnail.delay(meme.pk)
-            )
+        serializer.save(owner=self.request.user)
 
 
 class CommentViewSet(ModelViewSet):
@@ -113,12 +126,20 @@ class CommentViewSet(ModelViewSet):
 
 
 class ReportViewSet(ModelViewSet):
-    serializer_class = ReportSerializer
-
     def get_permissions(self):
-        if self.action in ["list", "retrieve", "update", "partial_update", "destroy"]:
+        if self.action in ["list", "update", "partial_update", "destroy"]:
             return [CanReviewReports()]
+        if self.action == "retrieve":
+            return [
+                IsAuthenticatedOrReadOnly(),
+                IsReporterOrModerator()
+            ]
         return [IsAuthenticatedOrReadOnly()]
+
+    def get_serializer_class(self):
+        if self.action in ["update", "partial_update"]:
+            return ReportReviewSerializer
+        return ReportSerializer
 
     def get_queryset(self):
         queryset = Report.objects.select_related(
@@ -139,16 +160,16 @@ class ReportViewSet(ModelViewSet):
         serializer.save(reporter=self.request.user)
 
     def perform_update(self, serializer):
-        image_changed = "image" in serializer.validated_data
-        meme = serializer.save()
+        status = serializer.validated_data.get(
+            "status",
+            serializer.instance.status
+        )
 
-        if image_changed:
-            meme.processing_status = Meme.ProcessingStatus.PENDING
-            meme.processing_error = ""
-            meme.save(update_fields=[
-                "processing_status",
-                "processing_error"
-            ])
-            transaction.on_commit(
-                lambda: generate_meme_thumbnail.delay(meme.pk)
-            )
+        if status == Report.Status.OPEN:
+            serializer.save(reviewed_by=None, reviewed_at=None)
+            return
+
+        serializer.save(
+            reviewed_by=self.request.user,
+            reviewed_at=timezone.now()
+        )

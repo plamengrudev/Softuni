@@ -23,7 +23,7 @@ The deployed instance runs the GitHub version of the project through Docker Comp
 
 - Register, sign in, sign out, view profiles, edit a profile, and access a private member dashboard.
 - Use a custom `AbstractUser` model with display name, biography, avatar, and creation date.
-- Create and browse categories and tags.
+- Create and browse categories and tags. Signed-in members can create them. Deleting requires `catalog.delete_category` or `catalog.delete_tag`.
 - Upload memes, assign an owner and category, and optionally add tags.
 - View, edit, and delete memes with owner and staff authorization.
 - Browse memes in a lazy-loaded slideshow ordered by newest or top rating.
@@ -166,7 +166,7 @@ The migrations create the `Member` and `Moderator` groups and their distinct per
 
 ## REST API
 
-The browsable API starts at `/api/v1/` and provides:
+The browsable API starts at `/api/v1/`. Navigation and the footer link to that root. It provides:
 
 - `/api/v1/memes/`
 - `/api/v1/categories/`
@@ -175,20 +175,79 @@ The browsable API starts at `/api/v1/` and provides:
 - `/api/v1/comments/`
 - `/api/v1/reports/`
 
-Public resources are read-only where appropriate. Authenticated users can create owned content, while object changes require ownership or staff permission. Report list/review operations require moderator permission.
+The endpoints use DRF `ModelViewSet` and `ReadOnlyModelViewSet` classes behind a router. Meme, collection, comment, and report responses nest a read-only public-user representation for owner and reviewer fields, while relationship IDs remain writable where that matches the domain.
+
+Public resources are read-only where appropriate. API writes use Django session authentication and CSRF protection. Authenticated users can create owned content, while object changes require ownership or staff permission. Duplicate reports and invalid serializer fields return structured `400 Bad Request` validation responses through DRF's standard exception handling.
+
+Report list/review operations require moderator permission. Moderators update a report with `PATCH /api/v1/reports/<id>/` and a `status` value of `open`, `reviewed`, or `dismissed`. The API assigns `reviewed_by` and `reviewed_at` server-side and does not allow clients to rewrite the original reporter, meme, or reason.
 
 ## Background processing
 
-After a meme image is saved, Celery:
+Meme thumbnail creation is an asynchronous production workflow built with Celery and Redis.
+
+The upload flow is:
+
+```text
+HTML or REST image upload
+          ↓
+Django/Gunicorn saves the meme in PostgreSQL
+          ↓
+transaction.on_commit queues generate_meme_thumbnail
+          ↓
+Redis delivers the task to the Celery worker
+          ↓
+Pillow generates and stores a JPEG thumbnail
+          ↓
+Meme processing status becomes ready or failed
+```
+
+Using `transaction.on_commit` means the worker never receives a task before the new database record is committed. The same queueing path is used for HTML uploads and REST API uploads. Replacing an image through the REST API clears the stale thumbnail and queues one new task; a text-only update does not regenerate the thumbnail. Collection and report mutations do not queue image work.
+
+After a meme image is saved, the task:
 
 1. Marks the meme as processing.
 2. Loads the image and normalizes EXIF orientation.
-3. Generates a maximum 640×640 JPEG thumbnail.
+3. Generates a maximum 640×640 RGB JPEG thumbnail.
 4. Stores the thumbnail in shared media storage.
-5. Marks processing as ready or records failure details.
-6. Retries transient file-system errors.
+5. Updates the stored processing status.
+6. Records an error message if processing fails.
+7. Retries transient `OSError` failures with Celery backoff.
 
 Original images remain unchanged. Meme cards and the slideshow use the thumbnail with an original-image fallback. Later slideshow images use browser lazy loading.
+
+The model exposes these states:
+
+- `pending`
+- `processing`
+- `ready`
+- `failed`
+
+Deleted memes are treated as safe no-op tasks so a worker race cannot recreate or fail on removed content. Replacing an image clears its stale thumbnail before queueing the new task. Deleting a meme removes both original and thumbnail files.
+
+The Celery task has tests for successful thumbnail generation, image dimensions, deleted-object races, persisted failure state, and retry behavior.
+
+### Verifying async processing on Docker/EC2
+
+Upload a meme, then inspect the worker:
+
+```zsh
+docker compose logs --tail=100 worker
+```
+
+Check the newest meme in the deployed database:
+
+```zsh
+docker compose exec web python manage.py shell -c \
+  "from memes.models import Meme; m=Meme.objects.latest('id'); print(m.processing_status, bool(m.thumbnail), repr(m.processing_error))"
+```
+
+A successful task prints:
+
+```text
+ready True ''
+```
+
+Native development uses Celery eager mode by default, while Docker Compose sets `CELERY_TASK_ALWAYS_EAGER=False` and runs a real Redis-backed worker container.
 
 ## Configuration and security
 

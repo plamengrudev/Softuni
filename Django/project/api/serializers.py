@@ -185,3 +185,36 @@ class ReportSerializer(serializers.ModelSerializer):
             )
 
         return reason
+
+    def validate(self, attrs):
+        request = self.context.get("request")
+        meme = attrs.get("meme")
+
+        if (
+            self.instance is None
+            and request
+            and request.user.is_authenticated
+            and meme
+            and Report.objects.filter(
+                meme=meme,
+                reporter=request.user
+            ).exists()
+        ):
+            raise serializers.ValidationError(
+                "You have already reported this meme."
+            )
+
+        return attrs
+
+
+class ReportReviewSerializer(ReportSerializer):
+    class Meta(ReportSerializer.Meta):
+        read_only_fields = [
+            "id",
+            "meme",
+            "reporter",
+            "reason",
+            "reviewed_by",
+            "reviewed_at",
+            "created_at"
+        ]

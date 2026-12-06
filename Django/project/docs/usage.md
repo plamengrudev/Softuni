@@ -51,7 +51,7 @@ Empty states link to the corresponding creation page.
 
 4. Create a unique tag.
 
-A category cannot be deleted while it still owns memes. Category and tag detail pages display paginated related memes.
+Sign in before creating a category or tag. Delete links appear only for users with `catalog.delete_category` or `catalog.delete_tag`. A category cannot be deleted while it still owns memes. Category and tag detail pages display paginated related memes.
 
 ## Memes
 
@@ -152,7 +152,7 @@ The Django Admin provides:
 
 ## REST API
 
-The browsable API root is `/api/v1/`.
+The browsable API root is `/api/v1/`. Site navigation and the footer both link to it.
 
 Available resources:
 
@@ -165,7 +165,22 @@ Available resources:
 /api/v1/reports/
 ```
 
-Public list/detail access is available where appropriate. Writes require session authentication, CSRF protection, and the relevant ownership or moderator permissions. Lists are paginated.
+Public list/detail access is available where appropriate. The router uses DRF viewsets and paginated model serializers. Related owners, authors, reporters, and reviewers are represented with nested read-only public-user objects; clients still submit relationship IDs for writable relationships.
+
+Writes require Django session authentication, CSRF protection, and the relevant ownership or moderator permissions. Validation errors, authentication failures, and permission failures use DRF's standard structured exception responses. A member cannot submit a second report for the same meme.
+
+Moderators can inspect all reports and review one with:
+
+```http
+PATCH /api/v1/reports/<id>/
+Content-Type: application/json
+
+{"status": "reviewed"}
+```
+
+Supported report states are `open`, `reviewed`, and `dismissed`. The server records the reviewer and review timestamp; report text and reporter identity remain read-only during review.
+
+Replacing a meme image through the API starts thumbnail generation only after the database transaction commits. Updating only text does not queue a task, and collection/report writes never start meme processing.
 
 ## Initial setup walkthrough
 
