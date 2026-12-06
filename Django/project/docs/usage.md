@@ -141,6 +141,8 @@ The migration creates:
 
 Superusers retain full access. New public registrations join `Member` automatically.
 
+To make a user a moderator, sign in to `/admin/` as a superuser, open Users, select the user, add the `Moderator` group under Permissions, and save. Signing out and back in picks up the new permission. The Moderation link then appears in the navigation and footer.
+
 ## Admin
 
 The Django Admin provides:

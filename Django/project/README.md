@@ -160,7 +160,7 @@ Do not run `docker compose down -v` unless permanent data deletion is intended.
 4. Open the member dashboard to manage recent owned content.
 5. Create collections and select memes for them.
 6. Vote, comment, and report from meme detail pages.
-7. Assign a trusted user to the `Moderator` group in Admin to review reports.
+7. Assign a trusted user to the `Moderator` group in Admin to review reports. Sign in at `/admin/` as a superuser, open Users, select the user, add `Moderator` under Permissions, and save. That user must sign out and back in before the Moderation link appears.
 
 The migrations create the `Member` and `Moderator` groups and their distinct permissions. Public registration automatically assigns new users to `Member`.
 
