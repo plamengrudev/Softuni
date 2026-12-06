@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
+from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -199,6 +200,12 @@ CELERY_TASK_EAGER_PROPAGATES = env.bool(
     "CELERY_TASK_EAGER_PROPAGATES",
     default=True
 )
+CELERY_BEAT_SCHEDULE = {
+    "retry-incomplete-thumbnails": {
+        "task": "memes.tasks.retry_incomplete_thumbnails",
+        "schedule": timedelta(minutes=5)
+    }
+}
 
 SECURE_PROXY_SSL_HEADER = (
     "HTTP_X_FORWARDED_PROTO",

@@ -1,3 +1,4 @@
+from datetime import timedelta
 from io import BytesIO
 from unittest.mock import patch
 
@@ -5,6 +6,7 @@ from celery.exceptions import Retry
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from PIL import Image
 
 from catalog.models import Category
@@ -12,7 +14,7 @@ from catalog.models import Category
 from community.models import Vote
 
 from .models import Meme
-from .tasks import generate_meme_thumbnail
+from .tasks import generate_meme_thumbnail, retry_incomplete_thumbnails
 
 User = get_user_model()
 
@@ -265,3 +267,65 @@ class MemeThumbnailTaskTests(TestCase):
             Meme.ProcessingStatus.FAILED
         )
         self.assertIn("disk read failed", self.meme.processing_error)
+
+
+class ThumbnailScheduleTests(TestCase):
+    def setUp(self):
+        self.owner = User.objects.create_user(
+            username="schedule-owner",
+            password="A-strong-password-2026"
+        )
+        self.category = Category.objects.create(name="Schedule testing")
+
+    def make_meme(self, title, status):
+        return Meme.objects.create(
+            title=title,
+            image="memes/schedule-test.jpg",
+            category=self.category,
+            owner=self.owner,
+            processing_status=status
+        )
+
+    @patch("memes.tasks.generate_meme_thumbnail.delay")
+    def test_requeues_missed_and_stuck_memes_only(self, delay):
+        fresh_pending = self.make_meme(
+            "Fresh pending",
+            Meme.ProcessingStatus.PENDING
+        )
+        old_pending = self.make_meme(
+            "Old pending",
+            Meme.ProcessingStatus.PENDING
+        )
+        fresh_processing = self.make_meme(
+            "Fresh processing",
+            Meme.ProcessingStatus.PROCESSING
+        )
+        stuck = self.make_meme(
+            "Stuck processing",
+            Meme.ProcessingStatus.PROCESSING
+        )
+        ready = self.make_meme(
+            "Ready",
+            Meme.ProcessingStatus.READY
+        )
+        failed = self.make_meme(
+            "Failed",
+            Meme.ProcessingStatus.FAILED
+        )
+
+        Meme.objects.filter(pk=old_pending.pk).update(
+            created_at=timezone.now() - timedelta(minutes=2)
+        )
+        Meme.objects.filter(pk=stuck.pk).update(
+            created_at=timezone.now() - timedelta(minutes=20)
+        )
+
+        result = retry_incomplete_thumbnails()
+
+        queued_ids = {call.args[0] for call in delay.call_args_list}
+        self.assertEqual(queued_ids, {old_pending.pk, stuck.pk})
+        self.assertEqual(result["queued"], 2)
+        self.assertNotIn(fresh_pending.pk, queued_ids)
+        self.assertNotIn(fresh_processing.pk, queued_ids)
+        self.assertNotIn(ready.pk, queued_ids)
+        self.assertNotIn(failed.pk, queued_ids)

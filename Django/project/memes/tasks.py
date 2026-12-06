@@ -1,8 +1,11 @@
+from datetime import timedelta
 from io import BytesIO
 from pathlib import Path
 
 from celery import shared_task
 from django.core.files.base import ContentFile
+from django.db.models import Q
+from django.utils import timezone
 from PIL import Image, ImageOps
 
 from .models import Meme
@@ -72,4 +75,28 @@ def generate_meme_thumbnail(self, meme_id):
         "status": "ready",
         "meme_id": meme.pk,
         "thumbnail": meme.thumbnail.name
+    }
+
+
+@shared_task
+def retry_incomplete_thumbnails():
+    now = timezone.now()
+    meme_ids = list(
+        Meme.objects.filter(
+            Q(
+                processing_status=Meme.ProcessingStatus.PENDING,
+                created_at__lt=now - timedelta(minutes=1)
+            )
+            | Q(
+                processing_status=Meme.ProcessingStatus.PROCESSING,
+                created_at__lt=now - timedelta(minutes=15)
+            )
+        ).values_list("pk", flat=True)
+    )
+
+    for meme_id in meme_ids:
+        generate_meme_thumbnail.delay(meme_id)
+
+    return {
+        "queued": len(meme_ids)
     }

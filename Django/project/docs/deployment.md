@@ -12,6 +12,7 @@ Ubuntu EC2
        ├── Nginx :80
        ├── Gunicorn/Django
        ├── Celery worker
+       ├── Celery Beat
        ├── Redis
        └── PostgreSQL 16
 ```
@@ -153,6 +154,7 @@ Expected services:
 - `project-nginx-1`
 - `project-web-1`
 - `project-worker-1`
+- `project-beat-1`
 - `project-postgres-1`
 - `project-redis-1`
 
@@ -188,6 +190,7 @@ Check worker readiness:
 
 ```zsh
 docker compose logs --tail=100 worker
+docker compose logs --tail=50 beat
 ```
 
 Upload a meme through the site, then verify processing:

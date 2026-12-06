@@ -99,6 +99,7 @@ The stack includes:
 - Nginx for HTTP, static, and media.
 - Gunicorn for Django.
 - Celery for asynchronous tasks.
+- Celery Beat for the five-minute thumbnail recovery schedule.
 - Redis for task messaging/results.
 - PostgreSQL 16 for application data.
 
@@ -112,7 +113,8 @@ The supported production installation runs Docker Compose on one Ubuntu EC2 inst
 Internet → Elastic IP → EC2
                          ├── Nginx
                          ├── Gunicorn/Django
-                         ├── Celery
+                         ├── Celery worker
+                         ├── Celery Beat
                          ├── Redis
                          └── PostgreSQL 16
 ```
@@ -148,6 +150,12 @@ To exercise a real worker outside Docker:
    celery -A config worker --loglevel=info
    ```
 
+5. Start the scheduler:
+
+   ```zsh
+   celery -A config beat --loglevel=info
+   ```
+
 ## Useful commands
 
 ```zsh
@@ -163,7 +171,7 @@ Docker checks:
 ```zsh
 docker compose config -q
 docker compose ps
-docker compose logs --tail=100 web worker nginx postgres redis
+docker compose logs --tail=100 web worker beat nginx postgres redis
 ```
 
 For EC2/Elastic IP installation, continue with [deployment.md](deployment.md).

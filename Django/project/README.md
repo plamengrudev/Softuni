@@ -226,12 +226,15 @@ Deleted memes are treated as safe no-op tasks so a worker race cannot recreate o
 
 The Celery task has tests for successful thumbnail generation, image dimensions, deleted-object races, persisted failure state, and retry behavior.
 
+Celery Beat runs `retry_incomplete_thumbnails` every five minutes. The worker then requeues pending memes older than one minute and processing memes older than fifteen minutes. Failed memes are not requeued.
+
 ### Verifying async processing on Docker/EC2
 
 Upload a meme, then inspect the worker:
 
 ```zsh
 docker compose logs --tail=100 worker
+docker compose logs --tail=50 beat
 ```
 
 Check the newest meme in the deployed database:
